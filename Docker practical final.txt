@@ -1,0 +1,658 @@
+Question 1:Hello api
+1]main.py
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+# GET endpoint
+@app.get("/hello")
+def hello():
+    return {
+        "message": "Hello World!"
+    }
+
+
+1]Dockerfile
+
+# Use Python base image
+FROM python:3.11
+
+# Set working directory
+WORKDIR /app
+
+# Install required libraries
+RUN pip install fastapi uvicorn
+
+# Copy Python file into container
+COPY main.py .
+
+# Expose port
+EXPOSE 8000
+
+# Run FastAPI application
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+1]command:   docker build -t hello-api .
+1]command:   docker run -it -p 8080:8000 --name hello-container hello-api
+
+
+
+------------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------------------
+
+Question 2:Create image// main.py is given
+
+
+2]Dockerfile:
+
+# Use Python base image
+FROM python:3.11
+
+# Set working directory
+WORKDIR /app
+
+# Install FastAPI and Uvicorn
+RUN pip install fastapi uvicorn
+
+# Copy application code
+COPY main.py .
+
+# Expose application port
+EXPOSE 8000
+
+# Run FastAPI application
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+2]command: docker build -t student-api .
+2]command: docker run -it -p 8080:8000 --name student-container student-api
+
+------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------------
+
+
+3]Volume-Data Persistance:
+
+3]main.py
+
+import os
+
+# File location inside Docker container
+FILE_PATH = "/app/data/user_data.txt"
+
+print("===== Docker Volume Practical =====")
+
+while True:
+
+    user_input = input("Enter something (or type exit): ")
+
+    if user_input.lower() == "exit":
+        print("Program terminated!")
+        break
+
+    # Open file in append mode
+    with open(FILE_PATH, "a") as file:
+        file.write(user_input + "\n")
+
+    print("Data saved successfully!")
+
+3]Dockerfile
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY main.py .
+
+RUN mkdir -p /app/data
+
+CMD ["python", "-u", "main.py"]
+
+3]command: docker build -t text-app .
+3]command: docker run -it --name my-input-container -v "${PWD}/data:/app/data" text-app
+
+--------------------------------------------------------------------------------------------
+---------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------
+
+
+4]volume2 Data Persistance:
+
+4]main.py
+
+import os
+
+FILE_PATH = "/app/data/user_data.txt"
+
+print("===== Docker Volume Practical =====")
+
+if os.path.exists(FILE_PATH):
+
+    with open(FILE_PATH, "r") as file:
+
+        print("\nPreviously Stored Data:")
+        print(file.read())
+
+while True:
+
+    user_input = input("Enter something (or type exit): ")
+
+    if user_input.lower() == "exit":
+        print("Program terminated!")
+        break
+
+    with open(FILE_PATH, "a") as file:
+        file.write(user_input + "\n")
+
+    print("Data saved successfully!")
+
+
+4]Docker.py
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY main.py .
+
+RUN mkdir -p /app/data
+
+CMD ["python", "-u", "main.py"]
+
+
+4]command: docker build -t text-app .
+4]command: docker run -it --name new-volume-container -v mydata:/app/data text-app
+4]command: docker rm new-volume-container
+4]command: docker run -it --name new-volume-container -v mydata:/app/data text-app
+
+--------------------------------------------------------------------------------------
+--------------------------------------------------------------------------------------
+---------------------------------------------------------------------------------------
+
+5]volume :
+5]main.py
+
+import os
+import mysql.connector
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+app = FastAPI()
+
+# Read database settings from environment variables
+DB_CONFIG = {
+    "host": os.getenv("DB_HOST", "mysql-db"),
+    "user": os.getenv("DB_USER", "studentuser"),
+    "password": os.getenv("DB_PASSWORD", "studentpass"),
+    "database": os.getenv("DB_NAME", "college")
+}
+
+# Connect to MySQL
+def get_connection():
+    return mysql.connector.connect(**DB_CONFIG)
+
+
+# Create the table when the API starts
+@app.on_event("startup")
+def create_table():
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS students (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            course VARCHAR(100) NOT NULL,
+            age INT NOT NULL
+        )
+    """)
+
+    connection.commit()
+    cursor.close()
+    connection.close()
+
+
+# Define the structure of incoming student data
+class Student(BaseModel):
+    name: str
+    course: str
+    age: int
+
+
+@app.get("/")
+def home():
+    return {"message": "Student API is running!"}
+
+
+# Add a student to MySQL
+@app.post("/students")
+def add_student(student: Student):
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    cursor.execute(
+        "INSERT INTO students (name, course, age) VALUES (%s, %s, %s)",
+        (student.name, student.course, student.age)
+    )
+
+    connection.commit()
+    student_id = cursor.lastrowid
+
+    cursor.close()
+    connection.close()
+
+    return {
+        "message": "Student added successfully",
+        "id": student_id
+    }
+
+
+# Retrieve all students from MySQL
+@app.get("/students")
+def get_students():
+    connection = get_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    cursor.execute("SELECT * FROM students")
+    students = cursor.fetchall()
+
+    cursor.close()
+    connection.close()
+
+    return {"students": students}
+
+5]compose.yaml
+
+
+services:
+  mysql-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: college
+      MYSQL_USER: studentuser
+      MYSQL_PASSWORD: studentpass
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  student-api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DB_HOST: mysql-db
+      DB_USER: studentuser
+      DB_PASSWORD: studentpass
+      DB_NAME: college
+    depends_on:
+      - mysql-db
+
+volumes:
+  mysql_data:
+
+5]Dockerfile
+
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN pip install fastapi uvicorn mysql-connector-python
+
+COPY main.py .
+
+EXPOSE 8000
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+docker compose up --build -d
+docker compose up -d
+
+***copy docker container name with MySQl***
+docker exec -it compose-mysql-db-1 MySQL -u studentuser -p
+
+enter passward : studentpass
+
+show database;
+use college;
+show tables;
+select * from students;
+
+check in docker volume data saved in this
+--------------------------------------------------------------------------
+------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+
+
+
+6]for compose:main.py is given
+
+6]compose.ymal
+services:
+
+  api:
+    build: .
+    container_name: student-api
+    ports:
+      - "8000:8000"
+    environment:
+      DB_HOST: mysql-db
+      DB_USER: studentuser
+      DB_PASSWORD: studentpass
+      DB_NAME: college
+    depends_on:
+      - mysql-db
+
+  mysql-db:
+    image: mysql:8.0
+    container_name: student-database
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: college
+      MYSQL_USER: studentuser
+      MYSQL_PASSWORD: studentpass
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+volumes:
+  mysql_data:
+
+6]Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+
+RUN pip install -r requirements.txt
+
+COPY main.py .
+
+EXPOSE 8000
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+6]requirement.txt
+fastapi
+uvicorn
+mysql-connector-python
+
+
+6]command: docker compose up -d --build
+6]command: docker compose down
+
+-----------------------------------------------------------------------------
+------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+
+
+7]network:
+
+Dockerfile
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN pip install mysql-connector-python
+
+COPY main.py .
+
+CMD ["python", "main.py"]
+
+
+7]main.py:
+
+import mysql.connector
+
+db = mysql.connector.connect(
+    host="college-db",
+    user="root",
+    password="root123",
+    database="college"
+)
+
+cursor = db.cursor()
+
+cursor.execute("SELECT DATABASE()")
+
+result = cursor.fetchone()
+
+print("Successfully connected to MySQL!")
+print("Database:", result[0])
+
+db.close()
+
+
+7]command: docker network create college-network
+7]command: docker network ls 
+7]command: docker run d`
+		--name college-db `
+		--network college-network`
+		-e MYSQL_ROOT_PASSWORD=root123`
+		-e MYSQL_DATABASE=college `
+		mysql:8.4
+7]command: run below main.py file:
+	docker run --rm --network college-network college-client
+
+7]command: 
+docker build -t college_client
+docker network inspect college-network
+
+7]command : docker run --rm college-client
+----------------------------------------------------------------------------
+----------------------------------------------------------------------------
+----------------------------------------------------------------------------
+
+
+
+
+1]cd "DD"  
+2]docker pull ubuntu:24.04 
+3]docker run -it --name iris-server `
+  -p 8000:8000 `
+  -p 8501:8501 `
+  --mount "type=bind,source=$($PWD.Path),target=/app" `
+  ubuntu:24.04 bash
+4]apt update  (it will take some time)
+5]apt install -y python3 python3-pip python3-venv
+6]python3 -m venv /opt/venv
+7]source /opt/venv/bin/activate
+8]pip install -r /app/requirements.txt
+9]ls -l /app
+10]cd /app
+11]uvicorn main:app --host 0.0.0.0 --port 8000 > /tmp/fastapi.log 2>&1 & cat /tmp/fastapi.log
+12]streamlit run iris_ui.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+=============================================================================================================================================================================
+
+Open the CMD and run this command : 
+
+Ipconfig 
+
+
+Now go to the ngrok website and login (https://ngrok.com/)
+And go to the “your auth token”
+
+Copy this auth token.
+
+Now in CMD type the below commands : 
+
+1]winget install ngrok -s msstore
+2]ngrok config add-authtoken YOUR_AUTHTOKEN (here paste the auth token u just copied  )
+3]ngrok http 8000  (for UI write 8501)
+
+==============================================================================================================================================================================
+
+
+1].\cloudflared.exe tunnel --url http://localhost:8000  (in cmd)
+
+
+
+
+=============================================================================================================================
+
+import json
+from fastapi import FastAPI,HTTPException,Path as FastAPIPath
+from pydantic import BaseModel,Field
+from pathlib import Path
+
+data = Path("movies.json")
+app = FastAPI(title="Movies")
+
+
+def readbook():
+  with open("movies.json","r") as file:
+    return json.load(file)
+
+class Book(BaseModel):
+  title : str = Field(...,examples=["The cherry bloosem"])
+  author : str = Field(...,examples=["Alexender"])
+  rating : float = Field(ge=0,le=10,examples=[1])
+  duration : int = Field(gt=0,examples=[120])
+  
+
+def writebook(book):
+  with open("movies.json","w") as file:
+    json.dump(book,file)
+
+  
+
+@app.get("/movie")
+def getbook():
+  return readbook()
+
+@app.post("/movie")
+def addbook(book:Book):
+  books = readbook()
+  if any(b["title"].lower() == book.title.lower() for b in books):
+    raise HTTPException(status_code=409,detail="Already exists")
+
+  new_id = max((i["id"] for i in books),default=0)+1
+  new_book = {"id":new_id,**book.dict()}
+  books.append(new_book)
+  writebook(books)
+  print("Added successfully")
+
+@app.get("/book/sorted")
+def sortbook():
+  book = readbook()
+  return sorted(
+
+    book,
+    key = lambda b:b["rating"],
+    reverse=True
+  )
+
+@app.delete("/movie/{id}")
+def deletebook(
+  id:int = FastAPIPath(...,examples=[1])
+):
+  book = readbook()
+  
+  updated = [b for b in book if b["id"] != id]
+  if len(updated) == len(book):
+    raise HTTPException(status_code=400,detail="already exists")
+
+  writebook(updated)
+  return {"message":"Deleted succesfully"}
+
+@app.put("/book/{id}")
+def updatebook(id:int, book:Book):
+  books = readbook()
+
+  for i, b in enumerate(books):
+    if b["id"] == id:
+      books[i] = {"id":id,**book.model_dump()}
+      writebook(books)
+      return {"message":"Updated successfully"}
+
+  raise HTTPException(status_code=404,detail="Not found")
+
+@app.patch("/book/{id}/{duration}")
+def updateprice(id:int, duration:int):
+
+  books = readbook()
+
+  for b in books:
+    if b["id"] == id:
+      b["duration"] = duration
+      writebook(books)
+      return {"message":"Price updated successfully"}
+
+  raise HTTPException(status_code=404,detail="Not found")
+
+==========================================================================================
+===================================================================================================
+
+
+
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+import pickle
+import numpy as np
+
+app = FastAPI(title="Student Package Prediction API")
+
+# Load trained model
+with open("package_model.pkl", "rb") as file:
+    model = pickle.load(file)
+
+
+# Input data
+class StudentData(BaseModel):
+    cgpa: float = Field(ge=0, le=10)
+    marks: float = Field(ge=0, le=100)
+
+
+# Home endpoint
+@app.get("/")
+def home():
+    return {"message": "Package Prediction API is running"}
+
+
+# Prediction endpoint
+@app.post("/predict")
+def predict_package(data: StudentData):
+
+    try:
+        # Prepare input
+        input_data = np.array([[
+            data.cgpa,
+            data.marks
+        ]])
+
+        # Predict package
+        prediction = model.predict(input_data)
+
+        package = float(prediction[0])
+
+        if package < 0:
+            raise HTTPException(
+                status_code=500,
+                detail="Invalid package prediction"
+            )
+
+        return {
+            "cgpa": data.cgpa,
+            "marks": data.marks,
+            "predicted_package": round(package, 2),
+            "unit": "LPA",
+            "message": "Package predicted successfully"
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Error while predicting package"
+        )
+
+
+
